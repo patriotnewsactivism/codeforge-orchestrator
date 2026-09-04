@@ -9,10 +9,10 @@ function requireEnv(key: string): string {
 }
 
 export const config = {
-  /** Convex deployment URL (e.g., https://your-deployment.convex.cloud) */
-  convexUrl: requireEnv("CONVEX_URL"),
+  /** Private CodeForge application/API URL on Railway. */
+codeforgeApiUrl: requireEnv("CODEFORGE_API_URL"),
 
-  /** Shared secret for authenticating with Convex HTTP endpoints */
+  /** Shared secret for authenticating with the CodeForge internal API. */
   orchestratorSecret: requireEnv("RAILWAY_ORCHESTRATOR_SECRET"),
 
   /** Viktor Spaces API for AI model access */

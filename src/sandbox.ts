@@ -17,7 +17,7 @@ import { mkdirSync, writeFileSync, rmSync, existsSync, mkdtempSync, readFileSync
 import { join, dirname } from "path";
 import { tmpdir } from "os";
 import { config } from "./config.js";
-import { convexClient, type ConvexFile } from "./convex-client.js";
+import { platformClient, type ConvexFile } from "./platform-client.js";
 
 // ═══════════════════════════════════════════════
 // Types
@@ -364,7 +364,7 @@ export async function validateProject(
     }
 
     if (options.logToConvex) {
-      await convexClient.logSandboxResult({
+      await platformClient.logSandboxResult({
         taskId,
         projectId,
         agentUid,
@@ -385,7 +385,7 @@ export async function validateProject(
       }
 
       if (options.logToConvex) {
-        await convexClient.logSandboxResult({
+        await platformClient.logSandboxResult({
           taskId,
           projectId,
           agentUid,
@@ -407,7 +407,7 @@ export async function validateProject(
       }
 
       if (options.logToConvex) {
-        await convexClient.logSandboxResult({
+        await platformClient.logSandboxResult({
           taskId,
           projectId,
           agentUid,
@@ -429,7 +429,7 @@ export async function validateProject(
       }
 
       if (options.logToConvex) {
-        await convexClient.logSandboxResult({
+        await platformClient.logSandboxResult({
           taskId,
           projectId,
           agentUid,

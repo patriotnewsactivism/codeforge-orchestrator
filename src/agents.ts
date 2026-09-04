@@ -6,7 +6,7 @@
  * Phase 4: Agent Memory, Self-Improvement Loop, Agent-to-Agent Communication.
  */
 import { config } from "./config.js";
-import { convexClient, type ConvexFile } from "./convex-client.js";
+import { platformClient, type ConvexFile } from "./platform-client.js";
 import { callAI, callAIJson } from "./ai.js";
 import type { ModelResult } from "./models.js";
 import { validateProject, createSession, execInSandbox, destroySession, type SandboxResult, type ValidationResult } from "./sandbox.js";
@@ -112,7 +112,7 @@ function logModelUsage(ctx: AgentContext, role: string) {
   return (result: ModelResult) => {
     const tokens = result.usage.totalTokens;
     const tokenText = tokens > 0 ? `${tokens.toLocaleString()} tokens, ` : "";
-    void convexClient.logEvent({
+    void platformClient.logEvent({
       taskId: ctx.taskId,
       projectId: ctx.projectId,
       agentUid: ctx.agentUid,
@@ -142,7 +142,7 @@ async function buildRAGContext(
   maxChunks = 15
 ): Promise<string> {
   try {
-    const chunks = await convexClient.searchCode(projectId, query, maxChunks);
+    const chunks = await platformClient.searchCode(projectId, query, maxChunks);
     if (chunks.length === 0) {
       // No RAG index yet — fall back to full file context
       return buildFileContext(files);
@@ -179,7 +179,7 @@ async function indexProjectForRAG(projectId: string, files: ConvexFile[]): Promi
 
     if (codeFiles.length === 0) return;
 
-    const result = await convexClient.indexProjectFiles(projectId, codeFiles);
+    const result = await platformClient.indexProjectFiles(projectId, codeFiles);
     console.log(`[rag] Indexed ${result.filesIndexed} files → ${result.totalChunks} chunks`);
   } catch (err) {
     console.error("[rag] Indexing failed (non-critical):", err);
@@ -222,7 +222,7 @@ function formatSandboxForAI(validation: ValidationResult): string {
 
 async function buildMemoryContext(projectId: string): Promise<string> {
   try {
-    const memories = await convexClient.getTopMemories(projectId, 15);
+    const memories = await platformClient.getTopMemories(projectId, 15);
     if (memories.length === 0) return "";
 
     const lines = memories.map((m) => {
@@ -239,7 +239,7 @@ async function buildMemoryContext(projectId: string): Promise<string> {
 
     // Mark memories as used
     for (const m of memories) {
-      convexClient.useMemory(m._id).catch(() => {}); // fire-and-forget
+      platformClient.useMemory(m._id).catch(() => {}); // fire-and-forget
     }
 
     return `\n\n═══ AGENT MEMORY (learned from past tasks) ═══\n${lines.join("\n")}\n═══ END MEMORY ═══\n`;
@@ -254,7 +254,7 @@ async function buildMemoryContext(projectId: string): Promise<string> {
 
 async function getAgentInbox(ctx: AgentContext): Promise<string> {
   try {
-    const messages = await convexClient.getMessagesForAgent(
+    const messages = await platformClient.getMessagesForAgent(
       ctx.taskId,
       ctx.agentUid,
       ctx.role
@@ -288,7 +288,7 @@ async function broadcastMessage(
   toRole?: string
 ): Promise<void> {
   try {
-    await convexClient.sendAgentMessage({
+    await platformClient.sendAgentMessage({
       taskId: ctx.taskId,
       projectId: ctx.projectId,
       fromAgentUid: ctx.agentUid,
@@ -337,7 +337,7 @@ export async function runRetrospective(input: RetrospectiveInput): Promise<void>
   console.log(`[retrospective] Running self-improvement analysis for task ${input.taskId}`);
 
   // Get existing memories for context
-  const existingMemories = await convexClient.getTopMemories(input.projectId, 10).catch(() => []);
+  const existingMemories = await platformClient.getTopMemories(input.projectId, 10).catch(() => []);
 
   const eventLog = input.events
     .map((e) => `[${e.agentRole}] ${e.type}: ${e.content}`)
@@ -389,7 +389,7 @@ Return ONLY JSON (no markdown):
     const memoryIds: string[] = [];
     for (const mem of result.newMemories) {
       try {
-        const id = await convexClient.createMemory({
+        const id = await platformClient.createMemory({
           projectId: input.projectId,
           category: mem.category,
           title: mem.title,
@@ -405,7 +405,7 @@ Return ONLY JSON (no markdown):
     }
 
     // Store retrospective
-    await convexClient.createRetrospective({
+    await platformClient.createRetrospective({
       taskId: input.taskId,
       projectId: input.projectId,
       taskSummary: result.taskSummary,
@@ -423,7 +423,7 @@ Return ONLY JSON (no markdown):
     });
 
     // Log it as an event
-    await convexClient.logEvent({
+    await platformClient.logEvent({
       taskId: input.taskId,
       projectId: input.projectId,
       agentUid: "retrospective",
@@ -452,8 +452,8 @@ export async function runPlanner(
   ctx: AgentContext,
   files: ConvexFile[]
 ): Promise<PlannerOutput> {
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
-  await convexClient.logEvent({
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -522,7 +522,7 @@ Return ONLY JSON (no markdown):
     result.summary = `${result.subtasks.length} sub-task(s)`;
   }
 
-  await convexClient.logEvent({
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -543,8 +543,8 @@ export async function runArchitect(
   ctx: AgentContext,
   files: ConvexFile[]
 ): Promise<CoderOutput> {
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
-  await convexClient.logEvent({
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -585,8 +585,8 @@ Return ONLY JSON (no markdown):
       .trim();
 
     if (change.action !== "delete") {
-      await convexClient.writeFile(ctx.projectId, change.path, cleanContent);
-      await convexClient.logEvent({
+      await platformClient.writeFile(ctx.projectId, change.path, cleanContent);
+      await platformClient.logEvent({
         taskId: ctx.taskId,
         projectId: ctx.projectId,
         agentUid: ctx.agentUid,
@@ -598,7 +598,7 @@ Return ONLY JSON (no markdown):
     }
   }
 
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
     result: result.summary,
   });
 
@@ -614,8 +614,8 @@ export async function runCoder(
   files: ConvexFile[],
   attempt = 0
 ): Promise<CoderOutput> {
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
-  await convexClient.logEvent({
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -666,9 +666,9 @@ Return ONLY JSON (no markdown):
       .trim();
 
     if (change.action !== "delete") {
-      await convexClient.writeFile(ctx.projectId, change.path, cleanContent);
+      await platformClient.writeFile(ctx.projectId, change.path, cleanContent);
       changedFiles.push(change.path);
-      await convexClient.logEvent({
+      await platformClient.logEvent({
         taskId: ctx.taskId,
         projectId: ctx.projectId,
         agentUid: ctx.agentUid,
@@ -690,7 +690,7 @@ Return ONLY JSON (no markdown):
     );
   }
 
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
     result: `${result.summary} (${changedFiles.length} files)`,
   });
 
@@ -706,8 +706,8 @@ export async function runTester(
   files: ConvexFile[],
   attempt = 0
 ): Promise<{ validation: ValidationResult; coderOutput?: CoderOutput }> {
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
-  await convexClient.logEvent({
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -731,7 +731,7 @@ export async function runTester(
 
   // Log results
   if (validation.passed) {
-    await convexClient.logEvent({
+    await platformClient.logEvent({
       taskId: ctx.taskId,
       projectId: ctx.projectId,
       agentUid: ctx.agentUid,
@@ -740,7 +740,7 @@ export async function runTester(
       content: `✅ Sandbox validation passed: ${validation.summary}`,
     });
 
-    await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
+    await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
       result: `Sandbox validation passed — all checks green`,
     });
 
@@ -748,7 +748,7 @@ export async function runTester(
   }
 
   // Validation failed — ask AI to fix the issues
-  await convexClient.logEvent({
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -805,8 +805,8 @@ Return ONLY JSON (no markdown):
         .trim();
 
       if (change.action !== "delete") {
-        await convexClient.writeFile(ctx.projectId, change.path, cleanContent);
-        await convexClient.logEvent({
+        await platformClient.writeFile(ctx.projectId, change.path, cleanContent);
+        await platformClient.logEvent({
           taskId: ctx.taskId,
           projectId: ctx.projectId,
           agentUid: ctx.agentUid,
@@ -818,13 +818,13 @@ Return ONLY JSON (no markdown):
       }
     }
 
-    await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
+    await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
       result: `Sandbox validation failed, auto-fixed ${fixes.changes.length} files: ${fixes.summary}`,
     });
 
     return { validation, coderOutput: fixes };
   } catch (fixError) {
-    await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
+    await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
       result: `Sandbox validation failed with ${validation.errors.length} errors. Auto-fix attempted.`,
     });
 
@@ -842,8 +842,8 @@ export async function runDebugger(
   errorContext?: string,
   attempt = 0
 ): Promise<CoderOutput> {
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
-  await convexClient.logEvent({
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -853,7 +853,7 @@ export async function runDebugger(
   });
 
   // Phase 2: Run sandbox to get real errors
-  await convexClient.logEvent({
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -913,8 +913,8 @@ Return ONLY JSON (no markdown):
       .trim();
 
     if (change.action !== "delete") {
-      await convexClient.writeFile(ctx.projectId, change.path, cleanContent);
-      await convexClient.logEvent({
+      await platformClient.writeFile(ctx.projectId, change.path, cleanContent);
+      await platformClient.logEvent({
         taskId: ctx.taskId,
         projectId: ctx.projectId,
         agentUid: ctx.agentUid,
@@ -927,7 +927,7 @@ Return ONLY JSON (no markdown):
   }
 
   // Phase 2: Re-validate after fixes
-  const updatedFiles = await convexClient.getProjectFiles(ctx.projectId);
+  const updatedFiles = await platformClient.getProjectFiles(ctx.projectId);
   const revalidation = await validateProject(
     ctx.taskId,
     ctx.projectId,
@@ -947,7 +947,7 @@ Return ONLY JSON (no markdown):
     `Fixed ${result.changes.length} files: ${result.summary}${!revalidation.passed ? " (some issues remain)" : ""}`,
   );
 
-  await convexClient.logEvent({
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -958,7 +958,7 @@ Return ONLY JSON (no markdown):
       : `⚠️ Post-fix sandbox still has ${revalidation.errors.length} error(s)`,
   });
 
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
     result: statusMsg,
   });
 
@@ -973,8 +973,8 @@ export async function runReviewer(
   ctx: AgentContext,
   files: ConvexFile[]
 ): Promise<ReviewerOutput> {
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
-  await convexClient.logEvent({
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "running");
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -984,7 +984,7 @@ export async function runReviewer(
   });
 
   // Phase 2: Run sandbox check as part of review
-  await convexClient.logEvent({
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -1057,7 +1057,7 @@ Return ONLY JSON (no markdown):
   }
 
   const eventType = result.approved ? "review_pass" : "review_fail";
-  await convexClient.logEvent({
+  await platformClient.logEvent({
     taskId: ctx.taskId,
     projectId: ctx.projectId,
     agentUid: ctx.agentUid,
@@ -1069,7 +1069,7 @@ Return ONLY JSON (no markdown):
     metadata: JSON.stringify(result.issues),
   });
 
-  await convexClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
+  await platformClient.updateAgentStatus(ctx.taskId, ctx.agentUid, "done", {
     result: result.summary,
   });
 
@@ -1093,10 +1093,10 @@ export async function orchestrateTask(task: {
 
   try {
     // Mark task as planning
-    await convexClient.updateTaskStatus(taskId, "planning");
+    await platformClient.updateTaskStatus(taskId, "planning");
 
     // Get current project files
-    let files = await convexClient.getProjectFiles(projectId);
+    let files = await platformClient.getProjectFiles(projectId);
 
     // ── Step 0a: Index project files for RAG ─────
     await indexProjectForRAG(projectId, files);
@@ -1107,8 +1107,8 @@ export async function orchestrateTask(task: {
       gitBranchName = generateBranchName(taskId, prompt);
       const created = await createBranch(gitBranchName);
       if (created) {
-        await convexClient.createGitBranch(taskId, projectId, gitBranchName).catch(() => {});
-        await convexClient.logEvent({
+        await platformClient.createGitBranch(taskId, projectId, gitBranchName).catch(() => {});
+        await platformClient.logEvent({
           taskId,
           projectId,
           agentUid: "system",
@@ -1121,7 +1121,7 @@ export async function orchestrateTask(task: {
 
     // ── Step 1: Planner ──────────────────────────
     const plannerUid = nextAgentUid(taskId, "planner");
-    await convexClient.spawnAgent({
+    await platformClient.spawnAgent({
       taskId,
       projectId,
       agentUid: plannerUid,
@@ -1135,12 +1135,12 @@ export async function orchestrateTask(task: {
       files
     );
 
-    await convexClient.updateAgentStatus(taskId, plannerUid, "done", {
+    await platformClient.updateAgentStatus(taskId, plannerUid, "done", {
       result: plan.summary,
     });
 
     // Mark task as running
-    await convexClient.updateTaskStatus(taskId, "running", {
+    await platformClient.updateTaskStatus(taskId, "running", {
       rootAgentId: plannerUid,
     });
 
@@ -1161,7 +1161,7 @@ export async function orchestrateTask(task: {
     for (const sub of architects) {
       const uid = nextAgentUid(taskId, "architect");
       totalAgents++;
-      await convexClient.spawnAgent({
+      await platformClient.spawnAgent({
         taskId,
         projectId,
         agentUid: uid,
@@ -1177,7 +1177,7 @@ export async function orchestrateTask(task: {
       );
       totalFilesChanged += result.changes.length;
       // Refresh files after architect changes
-      files = await convexClient.getProjectFiles(projectId);
+      files = await platformClient.getProjectFiles(projectId);
     }
 
     // Run coders in parallel
@@ -1185,7 +1185,7 @@ export async function orchestrateTask(task: {
       const coderPromises = coders.map(async (sub) => {
         const uid = nextAgentUid(taskId, "coder");
         totalAgents++;
-        await convexClient.spawnAgent({
+        await platformClient.spawnAgent({
           taskId,
           projectId,
           agentUid: uid,
@@ -1212,14 +1212,14 @@ export async function orchestrateTask(task: {
       }
 
       // Refresh files after all coders
-      files = await convexClient.getProjectFiles(projectId);
+      files = await platformClient.getProjectFiles(projectId);
     }
 
     // Run other agents (debuggers, etc.) sequentially
     for (const sub of others) {
       const uid = nextAgentUid(taskId, sub.role);
       totalAgents++;
-      await convexClient.spawnAgent({
+      await platformClient.spawnAgent({
         taskId,
         projectId,
         agentUid: uid,
@@ -1236,7 +1236,7 @@ export async function orchestrateTask(task: {
           files
         );
         totalFilesChanged += result.changes.length;
-        files = await convexClient.getProjectFiles(projectId);
+        files = await platformClient.getProjectFiles(projectId);
       } else {
         // Generic coder-like agent for other roles
         const result = await runCoder(
@@ -1244,18 +1244,18 @@ export async function orchestrateTask(task: {
           files
         );
         totalFilesChanged += result.changes.length;
-        files = await convexClient.getProjectFiles(projectId);
+        files = await platformClient.getProjectFiles(projectId);
       }
     }
 
     // ── Step 3: Tester — Sandbox Validation ──────
-    await convexClient.updateTaskStatus(taskId, "verifying");
+    await platformClient.updateTaskStatus(taskId, "verifying");
 
     // Run testers (sandbox validation)
     for (const sub of testers) {
       const uid = nextAgentUid(taskId, "tester");
       totalAgents++;
-      await convexClient.spawnAgent({
+      await platformClient.spawnAgent({
         taskId,
         projectId,
         agentUid: uid,
@@ -1272,14 +1272,14 @@ export async function orchestrateTask(task: {
         totalFilesChanged += testerResult.coderOutput.changes.length;
       }
       // Refresh files after tester fixes
-      files = await convexClient.getProjectFiles(projectId);
+      files = await platformClient.getProjectFiles(projectId);
     }
 
     // If no tester was planned, still run one automatically
     if (testers.length === 0) {
       const uid = nextAgentUid(taskId, "tester");
       totalAgents++;
-      await convexClient.spawnAgent({
+      await platformClient.spawnAgent({
         taskId,
         projectId,
         agentUid: uid,
@@ -1297,7 +1297,7 @@ export async function orchestrateTask(task: {
       if (testerResult.coderOutput) {
         totalFilesChanged += testerResult.coderOutput.changes.length;
       }
-      files = await convexClient.getProjectFiles(projectId);
+      files = await platformClient.getProjectFiles(projectId);
     }
 
     // ── Step 4: Review with self-healing loop ────
@@ -1308,7 +1308,7 @@ export async function orchestrateTask(task: {
       // Run reviewer
       const reviewerUid = nextAgentUid(taskId, "reviewer");
       totalAgents++;
-      await convexClient.spawnAgent({
+      await platformClient.spawnAgent({
         taskId,
         projectId,
         agentUid: reviewerUid,
@@ -1336,7 +1336,7 @@ export async function orchestrateTask(task: {
             .map((i) => `${i.file}: ${i.issue} (${i.severity})`)
             .join("\n");
 
-          await convexClient.spawnAgent({
+          await platformClient.spawnAgent({
             taskId,
             projectId,
             agentUid: debugUid,
@@ -1361,7 +1361,7 @@ export async function orchestrateTask(task: {
             retryCount
           );
           totalFilesChanged += debugResult.changes.length;
-          files = await convexClient.getProjectFiles(projectId);
+          files = await platformClient.getProjectFiles(projectId);
         }
       }
     }
@@ -1370,7 +1370,7 @@ export async function orchestrateTask(task: {
     if (gitBranchName && isGitEnabled()) {
       try {
         // Collect all changed files for commit
-        const finalFiles = await convexClient.getProjectFiles(projectId);
+        const finalFiles = await platformClient.getProjectFiles(projectId);
         const codeFiles = finalFiles
           .filter((f) => !f.isDirectory && f.content.length > 0)
           .map((f) => ({ path: f.path, content: f.content }));
@@ -1382,7 +1382,7 @@ export async function orchestrateTask(task: {
         );
 
         if (commitSha) {
-          await convexClient.addGitCommit(taskId, commitSha).catch(() => {});
+          await platformClient.addGitCommit(taskId, commitSha).catch(() => {});
 
           // Create PR
           const pr = await createPR(
@@ -1392,8 +1392,8 @@ export async function orchestrateTask(task: {
           );
 
           if (pr) {
-            await convexClient.setGitPR(taskId, pr.number, pr.url).catch(() => {});
-            await convexClient.logEvent({
+            await platformClient.setGitPR(taskId, pr.number, pr.url).catch(() => {});
+            await platformClient.logEvent({
               taskId,
               projectId,
               agentUid: "system",
@@ -1414,7 +1414,7 @@ export async function orchestrateTask(task: {
     // ── Step 5: Complete ─────────────────────────
     const durationMs = Date.now() - taskStartTime;
 
-    await convexClient.logEvent({
+    await platformClient.logEvent({
       taskId,
       projectId,
       agentUid: "system",
@@ -1423,7 +1423,7 @@ export async function orchestrateTask(task: {
       content: `Task complete — ${totalAgents} agents spawned, ${totalFilesChanged} files changed, ${(durationMs / 1000).toFixed(1)}s, sandbox-validated ✅`,
     });
 
-    await convexClient.updateTaskStatus(taskId, "completed", {
+    await platformClient.updateTaskStatus(taskId, "completed", {
       totalAgentsSpawned: totalAgents,
       totalFilesChanged,
     });
@@ -1452,7 +1452,7 @@ export async function orchestrateTask(task: {
     const errMsg = error instanceof Error ? error.message : String(error);
     console.error(`[orchestrator] Task ${taskId} failed:`, errMsg);
 
-    await convexClient.logEvent({
+    await platformClient.logEvent({
       taskId,
       projectId,
       agentUid: "system",
@@ -1461,7 +1461,7 @@ export async function orchestrateTask(task: {
       content: `Task failed: ${errMsg}`,
     });
 
-    await convexClient.updateTaskStatus(taskId, "failed", {
+    await platformClient.updateTaskStatus(taskId, "failed", {
       errorMessage: errMsg,
     });
   } finally {

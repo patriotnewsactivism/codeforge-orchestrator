@@ -6,7 +6,7 @@
  */
 import { config } from "./config.js";
 import { describeRouting, routingTable } from "./models.js";
-import { convexClient } from "./convex-client.js";
+import { platformClient } from "./platform-client.js";
 import { orchestrateTask } from "./agents.js";
 import { cleanupAllSessions } from "./sandbox.js";
 
@@ -31,7 +31,7 @@ const RECLAIM_INTERVAL_MS = 60_000;
 async function sendHeartbeats(): Promise<void> {
   for (const taskId of activeTasks) {
     try {
-      await convexClient.heartbeatTask(taskId, WORKER_ID);
+      await platformClient.heartbeatTask(taskId, WORKER_ID);
     } catch (error) {
       console.error(
         `[orchestrator] Heartbeat failed for ${taskId}:`,
@@ -50,7 +50,7 @@ async function sendHeartbeats(): Promise<void> {
  */
 async function sweepStaleTasks(): Promise<void> {
   try {
-    const { requeued, failed } = await convexClient.reclaimStaleTasks();
+    const { requeued, failed } = await platformClient.reclaimStaleTasks();
     if (requeued.length > 0) {
       console.log(
         `[orchestrator] Requeued ${requeued.length} abandoned task(s): ${requeued.join(", ")}`
@@ -71,7 +71,7 @@ async function sweepStaleTasks(): Promise<void> {
 
 async function pollForTasks(): Promise<void> {
   try {
-    const pendingTasks = await convexClient.getPendingTasks();
+    const pendingTasks = await platformClient.getPendingTasks();
 
     for (const task of pendingTasks) {
       // Skip if we're already working on this task
@@ -84,7 +84,7 @@ async function pollForTasks(): Promise<void> {
       }
 
       // Claim it first so two workers can never run the same task.
-      const claimed = await convexClient.claimTask(task._id, WORKER_ID);
+      const claimed = await platformClient.claimTask(task._id, WORKER_ID);
       if (!claimed) {
         console.log(`[orchestrator] Task ${task._id} already claimed by another worker — skipping.`);
         continue;

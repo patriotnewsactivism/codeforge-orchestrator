@@ -8,9 +8,7 @@
     "build": "tsc",
     "dev": "tsx watch src/index.ts"
   },
-  "dependencies": {
-    "convex": "^1.17.0"
-  },
+  "dependencies": {},
   "devDependencies": {
     "typescript": "^5.5.0",
     "tsx": "^4.19.0",
